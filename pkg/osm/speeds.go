@@ -18,7 +18,7 @@ import (
 // FloorClassKmh sets a per-class minimum effective speed that wins over lower
 // maxspeed tags (links floor at LinkFactor × the parent's floor). Motivation:
 // urban expressways like the LDP are highway=motorway with maxspeed=60, which
-// otherwise erases the grade-separated advantage Google clearly models.
+// otherwise erases their grade-separated advantage.
 // CapClassKmh is the mirror: a per-class maximum effective speed that wins over
 // higher maxspeed tags (links cap at LinkFactor × the parent's cap). Motivation:
 // at-grade arterials tagged maxspeed=80 are not really faster than parallel
@@ -32,16 +32,15 @@ type SpeedTable struct {
 	FloorClassKmh  map[string]float64
 	CapClassKmh    map[string]float64
 	// RefFactor scales the resolved speed of a way whose ref tag lists one of
-	// its keys (refs are ";"-separated, e.g. "E11" for the LDP): for the roads
-	// Google prices well away from their class, such as a congested urban
+	// its keys (refs are ";"-separated, e.g. "E11" for the LDP): for roads that
+	// run well away from their class speed, such as a congested urban
 	// expressway. It applies after the floor and the cap.
 	RefFactor map[string]float64
 	// WayFactor scales the resolved speed of individual OSM ways (by way id),
-	// after RefFactor. It holds per-road corrections learned from the routes
-	// Google picks (datasets/route_cache, lab learn.go): a road Google
-	// favours over its class gets a factor above 1, one it avoids below 1.
-	// speeds.json can list them inline ("way_factor") or point at a separate
-	// file ("way_factor_file", relative to speeds.json; LoadSpeedTable only).
+	// after RefFactor: above 1 a road runs faster than its class says, below 1
+	// slower. The table's JSON can list them inline ("way_factor") or point at
+	// a separate file ("way_factor_file", relative to the table's file;
+	// LoadSpeedTable only).
 	WayFactor map[int64]float64
 	// DelayS is the time lost passing through junctions, traffic signals and
 	// toll booths; preprocess adds it to time-metric edge weights
@@ -49,7 +48,7 @@ type SpeedTable struct {
 	DelayS DelayS
 }
 
-// DelayS is graph.NodeDelays in seconds, as speeds.json gives it.
+// DelayS is graph.NodeDelays in seconds, as the speed table's JSON gives it.
 type DelayS struct {
 	JunctionMajor float64 `json:"junction_major"` // the arriving road outranks every other road there
 	JunctionEqual float64 `json:"junction_equal"` // the biggest other road there ranks the same

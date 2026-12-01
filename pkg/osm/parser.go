@@ -112,9 +112,9 @@ var carHighways = map[string]bool{
 // and link roads that keep pedestrians and cyclists off), open to cars, and
 // motorcar=no (motorcycle lanes) is closed to them whatever access says.
 //
-// access=destination and access=customers stay PUBLIC: Google routes through
-// them freely in this region, and restricting them measurably hurt route
-// agreement (round-3 sweep, 2026-07). The same values on a mode tag restrict.
+// access=destination and access=customers stay PUBLIC: traffic uses them
+// freely in this region, and treating them as restricted made routes worse.
+// The same values on a mode tag restrict.
 func classifyAccess(tags osm.Tags) (keep, restricted bool) {
 	hw := tags.Find("highway")
 	if !carHighways[hw] || tags.Find("area") == "yes" {
@@ -147,10 +147,9 @@ var physicalBarriers = map[string]bool{
 }
 
 // gateBarriers lists barrier node values that CAN open (gates/booms). Many
-// Malaysian guarded neighborhoods keep these open to general traffic, and
-// Google routes through them, so they restrict only when tagged explicitly
-// closed (access=no/private/… or locked=yes). Round-3 sweep (2026-07) showed
-// blanket gate restriction hurts route agreement.
+// Malaysian guarded neighborhoods keep these open to general traffic, so they
+// restrict only when tagged explicitly closed (access=no/private/… or
+// locked=yes); restricting every gate made routes worse.
 var gateBarriers = map[string]bool{
 	"gate": true, "lift_gate": true, "swing_gate": true, "sliding_gate": true,
 	"wicket_gate": true, "hampshire_gate": true,

@@ -138,7 +138,7 @@ func main() {
 			log.Printf("Node delays (junction %g/%g/%gs major/equal/minor, signal %gs, toll booth %gs) added to %d edges",
 				ds.JunctionMajor, ds.JunctionEqual, ds.JunctionMinor, ds.Signal, ds.TollBooth, n)
 			if len(d.Approach) > 0 {
-				// A road OSM re-mapped since the calibration loses its approaches.
+				// An approach on a road OSM has since re-mapped is not found.
 				log.Printf("Per-approach delays: %d of %d approaches found in the graph",
 					graph.CountApproaches(g, d.Approach), len(d.Approach))
 			}
@@ -146,7 +146,7 @@ func main() {
 	}
 
 	// Keep private/gated roads (access=private/permit/residents) so gated
-	// delivery endpoints are reachable, penalizing the clusters that would
+	// endpoints are reachable, penalizing the clusters that would
 	// otherwise be through-shortcuts; their unpenalized weights are recorded so
 	// reported travel times exclude the penalty. Must run before component
 	// extraction + contraction.
