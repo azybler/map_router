@@ -23,11 +23,10 @@ The system has two phases:
 make build
 ```
 
-This produces three binaries in `bin/`:
+This produces two binaries in `bin/`:
 
 - `map-router-preprocess` — builds the graph from OSM data
 - `map-router-server` — serves the HTTP API
-- `map-router-visualize` — web UI for comparing routes
 
 ### Download OSM Data
 
@@ -80,12 +79,13 @@ transport-mode tag present decides, as OSM defines it: `motorcar`, then
 
 ### Time model
 
-`speeds.json` sets each edge's travel time: a free-flow speed per highway class
-(`class_kmh`; links run at `link_factor` × their parent class), posted
-`maxspeed` tags scaled by `maxspeed_factor`, and per-class floors/caps.
-`ref_factor` then scales the speed of a way whose `ref` tag lists one of its
-keys (`"E11": 0.95` prices the congested LDP below other motorways). Its
-`delay_s` block adds the time lost at nodes, charged on entering the node:
+A speed table (`--speeds`, JSON) sets each edge's travel time: a free-flow
+speed per highway class (`class_kmh`; links run at `link_factor` × their
+parent class), posted `maxspeed` tags scaled by `maxspeed_factor`, and
+per-class floors/caps. `ref_factor` then scales the speed of a way whose `ref`
+tag lists one of its keys (`"E11": 0.95` prices the congested LDP below other
+motorways). Its `delay_s` block adds the time lost at nodes, charged on
+entering the node:
 
 | key | charged when |
 |-----|--------------|
@@ -96,37 +96,19 @@ keys (`"E11": 0.95` prices the congested LDP below other motorways). Its
 | `toll_booth` | entering a node tagged `barrier=toll_booth` |
 
 `way_factor_file` names a JSON object of per-road speed factors
-(`"<OSM way id>": factor`; here `way_factors.json`, resolved next to
-`speeds.json`), applied after `ref_factor`. They are learned from the routes
-Google picks: a road Google uses more than its class speed explains runs
-faster, one it avoids runs slower. Roads not in the file keep their class
-speed, and a road that OSM later re-maps under a new way id loses its factor
-until the next calibration. Inline `way_factor` entries in `speeds.json`
-override the file.
+(`"<OSM way id>": factor`, resolved next to the speed table), applied after
+`ref_factor`: above 1 a road runs faster than its class speed, below 1
+slower. Roads not in the file keep their class speed, and a road that OSM
+later re-maps under a new way id loses its factor. Inline `way_factor`
+entries in the speed table override the file.
 
 `--approach-delays` names a JSON object of per-approach delay corrections in
 seconds, keyed `"<from node>:<to node>:<way id>"`: the two OSM nodes, in
 driving order, ending the road segment a car arrives at a junction on. Each is
 added to what `delay_s` charges on that approach, with the total floored at
-zero. They are learned alongside the way factors: an approach on the paths
-Google picks gets cheaper, one on the paths the model would pick instead gets
-dearer. They capture what a per-road speed can't, such as a slow interchange
-or a busy crossing, and are lost for a road segment OSM later re-maps until
-the next calibration. The calibrated file stays out of this repository: it
-traces the delivery routes it was learned from.
-
-The values are calibrated against Google's routes for real delivery trips
-(`datasets/elevete_route_cache/`, gitignored). The class speeds and delays were
-last tuned on 2026-10-31, against 7,991 Google Maps routes for real pickup and
-drop-off legs plus 1,789 cached Routes API results. The way factors and the
-approach delays were fitted on 2026-12-01 to 26,516 Google Maps routes,
-starting from the previous factors. A check fit that held out the Routes API
-results and a fifth of the newest routes raised overlap with Google's path on
-them from 0.833 to 0.880 and from 0.818 to 0.859, and cut mean distance error
-from 5.8% to 4.6% and from 6.8% to 6.0%. Most legs share a few corridors, so
-the score has cliffs: raising any one delay by 0.5 s flips whole corridors
-away from Google's choice. Check a change against held-out routes before
-trusting it.
+zero. They capture what a per-road speed can't, such as a slow interchange or
+a busy crossing. An entry for a road segment OSM later re-maps no longer
+matches; preprocess logs how many it found in the graph.
 
 ### Australia (shortest distance, whole continent)
 
@@ -224,7 +206,6 @@ Returns node and edge counts for the time graph, plus `available_metrics`
 cmd/
   preprocess/    OSM parsing, graph building, CH contraction
   server/        HTTP API server
-  visualize/     Web UI for route comparison
 pkg/
   osm/           OSM PBF parser (car-accessible roads)
   graph/         CSR graph data structure and binary serialization

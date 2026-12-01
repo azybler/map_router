@@ -16,8 +16,8 @@ import (
 //
 // Without them the router prices a road only by its length and speed, so a
 // tertiary street with a side road every 50 m costs the same per kilometre as
-// one with none, and it threads routes through dense street grids that Google
-// avoids. Calibrated on Google's routes for real delivery trips (speeds.json).
+// one with none, and it threads routes through dense street grids that drivers
+// avoid. The values come from the speed table (preprocess --speeds).
 type NodeDelays struct {
 	// A junction is a node joining three or more neighbours. Its delay depends
 	// on how the road a car arrives on ranks (osm.ClassRank) against the
@@ -36,7 +36,7 @@ type NodeDelays struct {
 
 	// Approach adjusts what the rules above charge on a single approach to a
 	// node: the edge from one OSM node to the next along a way, by key. The
-	// total is floored at no delay. Learned from Google's routes.
+	// total is floored at no delay.
 	Approach map[ApproachKey]int32
 }
 

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 #
 # Refresh graph.time.bin in place: download the latest OSM extract and re-run
-# preprocessing, filtered to the Selangor/KL bounding box (--kl) — current
-# usage is KL/Selangor only. Speeds, node delays and per-road factors
-# (way_factors.json) are Google-calibrated on real delivery legs (see
-# datasets/elevete_route_cache/README.md); for full-peninsula coverage
-# use FILTER='--bbox 1.2,99.6,6.8,104.5' (~722 MB graph).
+# preprocessing, filtered to the Selangor/KL bounding box (--kl); for
+# full-peninsula coverage use FILTER='--bbox 1.2,99.6,6.8,104.5' (~722 MB
+# graph). SPEEDS names a speed table (README → Time model); without one,
+# preprocess uses its built-in defaults.
 #
 # Safe-by-default:
 #   - The PBF is downloaded to a temp file and only moved into place once it
@@ -27,7 +26,7 @@ PBF="${PBF:-malaysia-singapore-brunei-latest.osm.pbf}"
 OUTPUT="${OUTPUT:-graph.time.bin}"
 # Selangor/KL bbox. Alternatives: --singapore | --bbox minLat,minLng,maxLat,maxLng
 FILTER="${FILTER:---kl}"
-SPEEDS="${SPEEDS:-speeds.json}"   # tunable class speed table (see speeds.json)
+SPEEDS="${SPEEDS:-}"   # speed table JSON; empty = built-in defaults
 
 echo "==> Building preprocess binary"
 go build -o bin/map-router-preprocess ./cmd/preprocess
@@ -51,20 +50,22 @@ fi
 mv -f "$tmp_pbf" "$PBF"
 echo "    saved $PBF ($(du -h "$PBF" | cut -f1))"
 
-echo "==> Regenerating $OUTPUT (filter: $FILTER, speeds: $SPEEDS)"
-bin/map-router-preprocess --input "$PBF" --output "$OUTPUT" "$FILTER" --speeds "$SPEEDS"
+echo "==> Regenerating $OUTPUT (filter: $FILTER, speeds: ${SPEEDS:-built-in})"
+bin/map-router-preprocess --input "$PBF" --output "$OUTPUT" "$FILTER" ${SPEEDS:+--speeds "$SPEEDS"}
 # Record the speed-table hash (and the per-way factor file it names, if any).
 # Prefer sha256sum (common on Linux/CI); fall back to shasum -a 256 (macOS).
-speed_files=("$SPEEDS")
-wf_file="$(sed -n 's/.*"way_factor_file"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SPEEDS")"
-if [[ -n "$wf_file" ]]; then
-	[[ "$wf_file" = /* ]] || wf_file="$(dirname "$SPEEDS")/$wf_file"
-	speed_files+=("$wf_file")
-fi
-if command -v sha256sum >/dev/null 2>&1; then
-	sha256sum "${speed_files[@]}" | tee "${OUTPUT}.speeds.sha256"
-else
-	shasum -a 256 "${speed_files[@]}" | tee "${OUTPUT}.speeds.sha256"
+if [[ -n "$SPEEDS" ]]; then
+	speed_files=("$SPEEDS")
+	wf_file="$(sed -n 's/.*"way_factor_file"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SPEEDS")"
+	if [[ -n "$wf_file" ]]; then
+		[[ "$wf_file" = /* ]] || wf_file="$(dirname "$SPEEDS")/$wf_file"
+		speed_files+=("$wf_file")
+	fi
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "${speed_files[@]}" | tee "${OUTPUT}.speeds.sha256"
+	else
+		shasum -a 256 "${speed_files[@]}" | tee "${OUTPUT}.speeds.sha256"
+	fi
 fi
 
 echo "==> Done. $OUTPUT refreshed ($(du -h "$OUTPUT" | cut -f1))."
