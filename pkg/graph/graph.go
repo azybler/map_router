@@ -145,6 +145,11 @@ type Graph struct {
 	EdgeToSignal []bool      // len: NumEdges (build-time only)
 	EdgeToToll   []bool      // len: NumEdges (build-time only)
 
+	// NodeOSM[i] is node i's OSM node id, for AddNodeDelays' per-approach
+	// delays. Populated by Build; NOT serialized, and dropped by
+	// FilterBridgingRestricted.
+	NodeOSM []osm.NodeID // len: NumNodes (build-time only)
+
 	// Penalties records the edges FilterBridgingRestricted penalized (build-time;
 	// ch.Contract carries it into the CHGraph). nil if the filter has not run.
 	Penalties *EdgePenalties
