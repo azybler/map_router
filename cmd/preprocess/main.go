@@ -25,7 +25,8 @@ func main() {
 	kl := flag.Bool("kl", false, "Shortcut for --bbox 2.75,101.2,3.5,102.0 (Selangor + Kuala Lumpur bounding box)")
 	wmy := flag.Bool("wmy", false, "Shortcut for --bbox 1.25,99.6,6.75,104.35 (West / Peninsular Malaysia incl. Penang and Langkawi; Singapore falls inside the rectangle too)")
 	speeds := flag.String("speeds", "", "Path to a JSON speed table (default: built-in Malaysian priors)")
-	distance := flag.Bool("distance", false, "Weight edges by physical road length (shortest-distance routing) instead of travel time; ignores --speeds")
+	approachDelays := flag.String("approach-delays", "", "Path to a JSON file of per-approach delay corrections, {\"<from node>:<to node>:<way id>\": seconds}, added to the speed table's junction delays")
+	distance := flag.Bool("distance", false, "Weight edges by physical road length (shortest-distance routing) instead of travel time; ignores --speeds and --approach-delays")
 	minComponent := flag.Int("min-component", 0, "Keep every strongly-connected road network with >= N nodes (0: keep only the largest, default). Use a small value like 2 to retain disconnected networks such as islands, e.g. Tasmania for all-of-Australia coverage")
 	closeCore := flag.String("close-core", "auto", "Give the uncontracted CH core exact all-pairs shortcuts so queries through it find the optimum: yes, no, or auto (yes for the time metric, no for --distance, whose routes are kept as they were)")
 	flag.Parse()
@@ -77,7 +78,7 @@ func main() {
 
 	if *distance {
 		opts.Distance = true
-		log.Println("Distance metric: weighting edges by physical road length (cm); --speeds ignored")
+		log.Println("Distance metric: weighting edges by physical road length (cm); --speeds and --approach-delays ignored")
 	} else if *speeds != "" {
 		tbl, err := osmparser.LoadSpeedTable(*speeds)
 		if err != nil {
@@ -91,6 +92,14 @@ func main() {
 	} else {
 		opts.Speeds = osmparser.DefaultSpeedTable()
 		log.Println("Using built-in default speed table")
+	}
+	var approach map[graph.ApproachKey]int32
+	if !opts.Distance && *approachDelays != "" {
+		var err error
+		if approach, err = graph.LoadApproachDelays(*approachDelays); err != nil {
+			log.Fatalf("Failed to load approach delays: %v", err)
+		}
+		log.Printf("Per-approach delays from %s: %d approaches", *approachDelays, len(approach))
 	}
 
 	start := time.Now()
@@ -122,11 +131,17 @@ func main() {
 		ds := opts.Speeds.DelayS
 		ms := func(s float64) uint32 { return uint32(math.Round(s * 1000)) }
 		d := graph.NodeDelays{JunctionMajor: ms(ds.JunctionMajor), JunctionEqual: ms(ds.JunctionEqual),
-			JunctionMinor: ms(ds.JunctionMinor), Signal: ms(ds.Signal), TollBooth: ms(ds.TollBooth)}
-		if d != (graph.NodeDelays{}) {
+			JunctionMinor: ms(ds.JunctionMinor), Signal: ms(ds.Signal), TollBooth: ms(ds.TollBooth),
+			Approach: approach}
+		if !d.IsZero() {
 			n := graph.AddNodeDelays(g, d)
 			log.Printf("Node delays (junction %g/%g/%gs major/equal/minor, signal %gs, toll booth %gs) added to %d edges",
 				ds.JunctionMajor, ds.JunctionEqual, ds.JunctionMinor, ds.Signal, ds.TollBooth, n)
+			if len(d.Approach) > 0 {
+				// A road OSM re-mapped since the calibration loses its approaches.
+				log.Printf("Per-approach delays: %d of %d approaches found in the graph",
+					graph.CountApproaches(g, d.Approach), len(d.Approach))
+			}
 		}
 	}
 

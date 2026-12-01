@@ -55,7 +55,8 @@ Flags:
 - `--wmy` — filter to West (Peninsular) Malaysia bounding box (1.25,99.6 → 6.75,104.35)
 - `--bbox lat_min,lng_min,lat_max,lng_max` — custom bounding box
 - `--speeds` — JSON travel-time model for the time metric (see [Time model](#time-model)); built-in Malaysian priors when omitted
-- `--distance` — weight edges by physical road length (shortest-**distance** routing) instead of travel time; ignores `--speeds`
+- `--approach-delays` — JSON per-approach delay corrections for the time metric (see [Time model](#time-model))
+- `--distance` — weight edges by physical road length (shortest-**distance** routing) instead of travel time; ignores `--speeds` and `--approach-delays`
 - `--min-component N` — keep every strongly-connected road network with ≥ `N` nodes (`0` = largest only, default). Use a small value like `2` to retain disconnected networks such as islands (e.g. Tasmania)
 - `--close-core yes|no|auto` — give the uncontracted CH core exact all-pairs shortcuts. Without it the query can miss the fastest route when it crosses the core (~5% of KL routes, up to ~20% slower). `auto` (default) closes it for the time metric only, which keeps `--distance` graphs byte-identical to earlier builds
 
@@ -103,15 +104,29 @@ speed, and a road that OSM later re-maps under a new way id loses its factor
 until the next calibration. Inline `way_factor` entries in `speeds.json`
 override the file.
 
+`--approach-delays` names a JSON object of per-approach delay corrections in
+seconds, keyed `"<from node>:<to node>:<way id>"`: the two OSM nodes, in
+driving order, ending the road segment a car arrives at a junction on. Each is
+added to what `delay_s` charges on that approach, with the total floored at
+zero. They are learned alongside the way factors: an approach on the paths
+Google picks gets cheaper, one on the paths the model would pick instead gets
+dearer. They capture what a per-road speed can't, such as a slow interchange
+or a busy crossing, and are lost for a road segment OSM later re-maps until
+the next calibration. The calibrated file stays out of this repository: it
+traces the delivery routes it was learned from.
+
 The values are calibrated against Google's routes for real delivery trips
 (`datasets/route_cache/`, gitignored). The class speeds and delays were
 last tuned on 2026-10-31, against 7,991 Google Maps routes for real pickup and
-drop-off legs plus 1,789 cached Routes API results. The way factors were fitted
-on 2026-11-10 to 11,065 Google Maps routes, with the Routes API results held
-out: overlap with Google's path there went 0.780 → 0.832, and mean distance
-error 7.2% → 5.7%. Most legs share a few corridors, so the score has cliffs:
-raising any one delay by 0.5 s flips whole corridors away from Google's
-choice. Check a change against held-out routes before trusting it.
+drop-off legs plus 1,789 cached Routes API results. The way factors and the
+approach delays were fitted on 2026-12-01 to 26,516 Google Maps routes,
+starting from the previous factors. A check fit that held out the Routes API
+results and a fifth of the newest routes raised overlap with Google's path on
+them from 0.833 to 0.880 and from 0.818 to 0.859, and cut mean distance error
+from 5.8% to 4.6% and from 6.8% to 6.0%. Most legs share a few corridors, so
+the score has cliffs: raising any one delay by 0.5 s flips whole corridors
+away from Google's choice. Check a change against held-out routes before
+trusting it.
 
 ### Australia (shortest distance, whole continent)
 
