@@ -132,6 +132,7 @@ func Build(result *osmparser.ParseResult) *Graph {
 		EdgeClass:      edgeClass,
 		EdgeToSignal:   edgeToSignal,
 		EdgeToToll:     edgeToToll,
+		NodeOSM:        nodeIDs,
 		NodeLat:        nodeLat,
 		NodeLon:        nodeLon,
 		GeoFirstOut:    geoFirstOut,

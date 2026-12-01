@@ -1,5 +1,16 @@
 package graph
 
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/paulmach/osm"
+)
+
 // NodeDelays is the time, in the graph's weight units (ms), a car loses
 // passing through a node: a junction, a traffic signal or a toll booth.
 //
@@ -22,26 +33,77 @@ type NodeDelays struct {
 
 	// TollBooth is charged on entering a node tagged barrier=toll_booth.
 	TollBooth uint32
+
+	// Approach adjusts what the rules above charge on a single approach to a
+	// node: the edge from one OSM node to the next along a way, by key. The
+	// total is floored at no delay. Learned from Google's routes.
+	Approach map[ApproachKey]int32
+}
+
+// ApproachKey names a graph edge by its OSM endpoints and way.
+type ApproachKey struct {
+	From, To osm.NodeID
+	Way      osm.WayID
+}
+
+// maxApproachDelayS bounds an approach delay, so a typo can't make a
+// junction impassable or wrap a weight.
+const maxApproachDelayS = 600
+
+// LoadApproachDelays reads a JSON {"<from node>:<to node>:<way id>": seconds}
+// file of per-approach delay corrections and returns them in ms, keyed for
+// NodeDelays.Approach.
+func LoadApproachDelays(path string) (map[ApproachKey]int32, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]float64
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	out := make(map[ApproachKey]int32, len(m))
+	for k, sec := range m {
+		parts := strings.Split(k, ":")
+		var ids [3]int64
+		ok := len(parts) == 3
+		for i := 0; ok && i < 3; i++ {
+			ids[i], err = strconv.ParseInt(parts[i], 10, 64)
+			ok = err == nil
+		}
+		if !ok {
+			return nil, fmt.Errorf("%s: bad key %q; want <from node>:<to node>:<way id>", path, k)
+		}
+		if math.Abs(sec) > maxApproachDelayS {
+			return nil, fmt.Errorf("%s: %q has delay %v s; must be within ±%d", path, k, sec, maxApproachDelayS)
+		}
+		key := ApproachKey{From: osm.NodeID(ids[0]), To: osm.NodeID(ids[1]), Way: osm.WayID(ids[2])}
+		out[key] = int32(math.Round(sec * 1000))
+	}
+	return out, nil
+}
+
+// IsZero reports whether d adds no delay anywhere.
+func (d NodeDelays) IsZero() bool {
+	return d.JunctionMajor == 0 && d.JunctionEqual == 0 && d.JunctionMinor == 0 &&
+		d.Signal == 0 && d.TollBooth == 0 && len(d.Approach) == 0
 }
 
 // AddNodeDelays adds d to the weight of every edge that enters a junction, a
-// traffic signal or a toll booth, so a route pays it once per such node it
-// passes through. It needs Build's EdgeWay, EdgeClass, EdgeToSignal and
-// EdgeToToll (an edge's own way is not an "other road", which keeps a road
-// continuing through a junction from ranking against itself), and must run
-// before FilterBridgingRestricted, which drops them. Returns the number of
-// edges delayed.
+// traffic signal or a toll booth, or has an Approach entry, so a route pays
+// it once per such node it passes through. It needs Build's EdgeWay,
+// EdgeClass, EdgeToSignal, EdgeToToll and NodeOSM (an edge's own way is not
+// an "other road", which keeps a road continuing through a junction from
+// ranking against itself), and must run before FilterBridgingRestricted,
+// which drops them. Returns the number of edges delayed.
 func AddNodeDelays(g *Graph, d NodeDelays) int {
 	if g.EdgeWay == nil || g.EdgeClass == nil || g.NumEdges == 0 {
 		return 0
 	}
 	n := g.NumNodes
-	delayed := make([]bool, g.NumEdges)
-	charge := func(e uint32, delay uint32) {
-		if delay != 0 {
-			g.Weight[e] = addSat(g.Weight[e], delay)
-			delayed[e] = true
-		}
+	delay := make([]uint32, g.NumEdges)
+	charge := func(e uint32, ms uint32) {
+		delay[e] = addSat(delay[e], ms)
 	}
 	for e := range g.NumEdges {
 		if g.EdgeToSignal != nil && g.EdgeToSignal[e] {
@@ -112,11 +174,38 @@ func AddNodeDelays(g *Graph, d NodeDelays) int {
 		}
 	}
 
+	if len(d.Approach) > 0 && g.NodeOSM != nil {
+		for e := range g.NumEdges {
+			k := ApproachKey{From: g.NodeOSM[tail[e]], To: g.NodeOSM[g.Head[e]], Way: g.EdgeWay[e]}
+			if a, ok := d.Approach[k]; ok {
+				delay[e] = uint32(max(0, int64(delay[e])+int64(a)))
+			}
+		}
+	}
+
 	count := 0
-	for _, x := range delayed {
-		if x {
+	for e, ms := range delay {
+		if ms != 0 {
+			g.Weight[e] = addSat(g.Weight[e], ms)
 			count++
 		}
 	}
 	return count
+}
+
+// CountApproaches reports how many of the keys in m name an edge of g. It
+// needs Build's NodeOSM and EdgeWay.
+func CountApproaches(g *Graph, m map[ApproachKey]int32) int {
+	if g.NodeOSM == nil || g.EdgeWay == nil {
+		return 0
+	}
+	found := 0
+	for u := uint32(0); u < g.NumNodes; u++ {
+		for e := g.FirstOut[u]; e < g.FirstOut[u+1]; e++ {
+			if _, ok := m[ApproachKey{From: g.NodeOSM[u], To: g.NodeOSM[g.Head[e]], Way: g.EdgeWay[e]}]; ok {
+				found++
+			}
+		}
+	}
+	return found
 }
