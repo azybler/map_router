@@ -30,7 +30,7 @@ const maxRestrictedPenaltyFactor = 50.0
 // would leak. Such clusters get their edge weights multiplied by the smallest
 // factor that neutralizes every through-advantage (capped at
 // maxRestrictedPenaltyFactor), so gated estates stay reachable for last-mile
-// destinations — matching Google's behavior — without becoming cut-throughs.
+// destinations without becoming cut-throughs.
 // Clusters with ≤1 gateway are always inlined at normal weight (no pair to
 // shortcut). Public edges are always kept. The returned graph carries no
 // restricted flags, but records every penalized edge's unpenalized weight in

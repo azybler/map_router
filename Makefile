@@ -1,15 +1,12 @@
-.PHONY: build build-preprocess build-server build-visualize test bench vet clean download-osm
+.PHONY: build build-preprocess build-server test bench vet clean download-osm
 
-build: build-preprocess build-server build-visualize
+build: build-preprocess build-server
 
 build-preprocess:
 	go build -o bin/map-router-preprocess ./cmd/preprocess
 
 build-server:
 	go build -o bin/map-router-server ./cmd/server
-
-build-visualize:
-	go build -o bin/map-router-visualize ./cmd/visualize
 
 test:
 	go test ./... -timeout 60s
