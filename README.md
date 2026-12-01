@@ -118,12 +118,15 @@ traces the delivery routes it was learned from.
 The values are calibrated against Google's routes for real delivery trips
 (`datasets/elevete_route_cache/`, gitignored). The class speeds and delays were
 last tuned on 2026-10-31, against 7,991 Google Maps routes for real pickup and
-drop-off legs plus 1,789 cached Routes API results. The way factors were fitted
-on 2026-11-10 to 11,065 Google Maps routes, with the Routes API results held
-out: overlap with Google's path there went 0.780 → 0.832, and mean distance
-error 7.2% → 5.7%. Most legs share a few corridors, so the score has cliffs:
-raising any one delay by 0.5 s flips whole corridors away from Google's
-choice. Check a change against held-out routes before trusting it.
+drop-off legs plus 1,789 cached Routes API results. The way factors and the
+approach delays were fitted on 2026-12-01 to 26,516 Google Maps routes,
+starting from the previous factors. A check fit that held out the Routes API
+results and a fifth of the newest routes raised overlap with Google's path on
+them from 0.833 to 0.880 and from 0.818 to 0.859, and cut mean distance error
+from 5.8% to 4.6% and from 6.8% to 6.0%. Most legs share a few corridors, so
+the score has cliffs: raising any one delay by 0.5 s flips whole corridors
+away from Google's choice. Check a change against held-out routes before
+trusting it.
 
 ### Australia (shortest distance, whole continent)
 
