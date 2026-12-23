@@ -240,21 +240,23 @@ func TestAccessPenaltyScalesWithMetric(t *testing.T) {
 	}
 }
 
-func TestMultiCandidateAvoidsStub(t *testing.T) {
+// TestRouteTakesTheStubItIsOn: a point beside a road that joins the network far
+// away gets the drive out of that road, not a hop to the main road ~50 m off.
+func TestRouteTakesTheStubItIsOn(t *testing.T) {
 	g := graph.Build(stubParse())
 	chg := chContract(t, g)
 	eng := NewEngine(chg, g)
 
-	// Query ~2 m from stub node S (single-nearest snaps to S-F); destination is
-	// node D on the main road. Via stub: S→F→A→B→C→D ≈ 6.8 km. Via main: ≈ 250 m.
+	// Query ~2 m from stub node S; destination is node D on the main road. The
+	// drive is S→F→A→B→C→D ≈ 6.9 km. Hopping to the main road would be ≈ 250 m.
 	res, err := eng.Route(t.Context(),
 		LatLng{Lat: 1.30093, Lng: 103.80048},
 		LatLng{Lat: 1.30270, Lng: 103.80000})
 	if err != nil {
 		t.Fatalf("Route: %v", err)
 	}
-	if res.TotalDistanceMeters > 2000 {
-		t.Errorf("expected main-road route (<2 km), got %.0f m (stub detour not avoided)", res.TotalDistanceMeters)
+	if math.Abs(res.TotalDistanceMeters-6916) > 50 {
+		t.Errorf("route = %.0f m, want ~6916 m out of the stub", res.TotalDistanceMeters)
 	}
 }
 
