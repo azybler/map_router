@@ -18,6 +18,12 @@ const (
 	snapK             = 8
 	snapRadiusMeters  = maxSnapDistMeters // 500 m: never reject what single-nearest accepted
 	accessPenaltyMult = 4.0               // off-road distance penalty multiplier
+
+	// nearestRoadBandMeters is how much farther than the nearest road another
+	// road may be and still count as the one the point is on. It keeps every road
+	// meeting at a junction the point sits on, and stays well under the gap
+	// between the two carriageways of a divided road.
+	nearestRoadBandMeters = 3.0
 )
 
 // snapRadiiMeters is the escalating snap search schedule: the standard 500 m
@@ -35,6 +41,18 @@ func (e *Engine) snapWithFallback(lat, lng float64) []SnapResult {
 		}
 	}
 	return nil
+}
+
+// NearestRoads returns the leading candidates that are practically as near as the
+// first. cands must be sorted by Dist, as SnapCandidates returns them. Route
+// starts and ends on these; a caller choosing its own candidates for
+// RouteBetweenSnaps should narrow them the same way to agree with Route.
+func NearestRoads(cands []SnapResult) []SnapResult {
+	n := 0
+	for n < len(cands) && cands[n].Dist <= cands[0].Dist+nearestRoadBandMeters {
+		n++
+	}
+	return cands[:n]
 }
 
 // accessPenalty converts the off-road snap distance into the active metric's
@@ -177,10 +195,15 @@ func (e *Engine) SnapPoint(s SnapResult) (lat, lng float64) {
 	return snapLatLng(e.origGraph, s)
 }
 
-// Route computes the shortest path between two points.
+// Route computes the shortest path between two points, each taken to be on the
+// road nearest to it.
+//
+// Roads farther off are tried only when the nearest ones have no route. Letting
+// them compete puts an end of the route on the opposite carriageway whenever
+// that skips a loop to the next U-turn: the off-road hop is worth a few seconds
+// of access penalty, the loop minutes, and the reported distance omits both.
 func (e *Engine) Route(ctx context.Context, start, end LatLng) (*RouteResult, error) {
-	// Step 1: Snap points to nearest road segments (multi-candidate, with an
-	// escalating radius fallback so road-sparse endpoints still route).
+	// An escalating radius, so road-sparse endpoints still route.
 	startCands := e.snapWithFallback(start.Lat, start.Lng)
 	if len(startCands) == 0 {
 		return nil, ErrPointTooFar
@@ -190,7 +213,21 @@ func (e *Engine) Route(ctx context.Context, start, end LatLng) (*RouteResult, er
 		return nil, ErrPointTooFar
 	}
 
-	// Step 2: Run bidirectional CH Dijkstra with predecessor tracking.
+	startNear, endNear := NearestRoads(startCands), NearestRoads(endCands)
+	res, err := e.routeCandidates(ctx, startNear, endNear)
+	if errors.Is(err, ErrNoRoute) && ctx.Err() == nil &&
+		(len(startNear) < len(startCands) || len(endNear) < len(endCands)) {
+		return e.routeCandidates(ctx, startCands, endCands)
+	}
+	return res, err
+}
+
+// routeCandidates computes the cheapest path from any of startCands to any of
+// endCands, access penalties included.
+func (e *Engine) routeCandidates(ctx context.Context, startCands, endCands []SnapResult) (*RouteResult, error) {
+	direct := e.directAlongSegment(startCands, endCands)
+
+	// Step 1: Run bidirectional CH Dijkstra with predecessor tracking.
 	qs := e.getQueryState()
 	defer e.putQueryState(qs)
 
@@ -203,17 +240,20 @@ func (e *Engine) Route(ctx context.Context, start, end LatLng) (*RouteResult, er
 
 	mu, meetNode := e.runCHDijkstra(ctx, qs)
 
+	if direct != nil && direct.Cost <= mu {
+		return direct, nil
+	}
 	if meetNode == noNode || mu == math.MaxUint32 {
 		return nil, ErrNoRoute
 	}
 
-	// Step 3: Reconstruct overlay node path.
+	// Step 2: Reconstruct overlay node path.
 	overlayNodes := e.reconstructOverlayPath(meetNode, qs.PredFwd, qs.PredBwd)
 
-	// Step 4: Unpack shortcuts into original node sequence.
+	// Step 3: Unpack shortcuts into original node sequence.
 	origNodes := unpackOverlayPath(e.chg, overlayNodes)
 
-	// Step 5: Build geometry, anchored at the actual snapped points so the
+	// Step 4: Build geometry, anchored at the actual snapped points so the
 	// partial first/last edges are included. Distance is measured from the
 	// geometry (NOT from mu), which decouples it from the routing metric.
 	geometry := e.buildGeometry(origNodes)
@@ -241,18 +281,50 @@ func (e *Engine) Route(ctx context.Context, start, end LatLng) (*RouteResult, er
 	}, nil
 }
 
+// directAlongSegment returns the cheapest run between a start and an end
+// candidate on the same road segment, priced as the search prices its seeds, or
+// nil if no pair shares one. The search cannot find it: it only leaves a segment
+// through an end node, so two stops at one door would come back as a trip to the
+// corner and back or, on a one-way, round the block.
+func (e *Engine) directAlongSegment(startCands, endCands []SnapResult) *RouteResult {
+	var best *RouteResult
+	for _, s := range startCands {
+		for _, t := range endCands {
+			endRatio, ok := sameSegment(s, t)
+			if !ok {
+				continue
+			}
+			res, ok := e.routeAlongEdge(s, t, endRatio)
+			if !ok {
+				// The end is behind the start on a one-way. Within the band the two
+				// points are one place, not a reason to drive round the block.
+				lat, lng := snapLatLng(e.origGraph, s)
+				endLat, endLng := snapLatLng(e.origGraph, t)
+				if geo.Haversine(lat, lng, endLat, endLng) > nearestRoadBandMeters {
+					continue
+				}
+				res, _ = e.routeAlongEdge(s, s, s.Ratio)
+			}
+			res.Cost += accessPenalty(e.origGraph, s) + accessPenalty(e.origGraph, t)
+			if best == nil || res.Cost < best.Cost {
+				best = res
+			}
+		}
+	}
+	return best
+}
+
 // RouteBetweenSnaps computes the shortest path between two positions that are
 // already on the network, routing strictly between the two given snaps.
 //
 // Route is the wrong tool for this. Route re-snaps the coordinates it is handed
-// and seeds every candidate within 500 m at both ends, so the path it returns
-// may run between different roads than the ones asked about; and because it
-// measures distance from the geometry rather than from mu, the lateral hop it
-// silently took is absent from the result. For A-to-B navigation that is
-// desirable — any nearby road will do, and the user wants the best one. For map
-// matching it is fatal: the whole signal is the network distance between two
-// *specific* candidate positions, so substituting a nearer road erases the
-// quantity being measured and leaves parallel carriageways indistinguishable.
+// to the nearest road, so the path it returns may run between different roads
+// than the ones asked about; and because it measures distance from the geometry
+// rather than from mu, the lateral hop is absent from the result. For A-to-B
+// navigation that is right: the point is all the user gave. For map matching it
+// is fatal: the whole signal is the network distance between two *specific*
+// candidate positions, so substituting a nearer road erases the quantity being
+// measured and leaves parallel carriageways indistinguishable.
 //
 // No access penalty is applied. Both endpoints lie on the network by
 // construction, so there is no off-road access to price; a map matcher already

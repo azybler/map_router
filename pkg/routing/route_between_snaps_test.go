@@ -25,7 +25,7 @@ import (
 //
 // Getting from a point on S to the point directly opposite on N costs a long
 // detour east to the link. That detour is exactly the signal a map matcher needs
-// in order to reject the wrong carriageway — and exactly what Route discards.
+// in order to reject the wrong carriageway.
 func dividedHighway() *osmparser.ParseResult {
 	const (
 		latN = 3.00010 // ~11 m north of latS
@@ -76,8 +76,7 @@ func snapOnEdge(t *testing.T, g *graph.Graph, u, v uint32, ratio float64) SnapRe
 //
 // Two positions sit directly opposite each other on a divided highway, ~11 m
 // apart. Travelling between them legally requires a ~500 m detour to the U-turn.
-// RouteBetweenSnaps must report that detour. Route, by contrast, re-snaps and
-// seeds both carriageways at both ends, so it can hop the median for free.
+// RouteBetweenSnaps must report that detour.
 func TestRouteBetweenSnaps_PricesCarriagewaySwap(t *testing.T) {
 	g := graph.Build(dividedHighway())
 	chg := ch.Contract(g)
